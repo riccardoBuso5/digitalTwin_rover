@@ -1,13 +1,21 @@
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 import xacro
 
 def generate_launch_description():
     pkg_path = get_package_share_directory('my_rover')
+
+    # Argomento per scegliere tra Wokwi e ESP32 reale (default: Wokwi)
+    wokwi_url_arg = DeclareLaunchArgument(
+        'wokwi_url',
+        default_value='rfc2217://localhost:4000',
+        description='URL di Wokwi o porta seriale fisica (es. /dev/ttyUSB0)'
+    )
     
     # Elabora il file Xacro dell'URDF
     robot_description = xacro.process_file(
@@ -61,14 +69,17 @@ def generate_launch_description():
         output='screen'
     )
 
+    # Bridge verso Wokwi o ESP32 reale
     wokwi_bridge = Node(
         package='my_rover',
         executable='wokwi_bridge.py',
         name='wokwi_bridge',
+        parameters=[{'wokwi_url': LaunchConfiguration('wokwi_url')}],
         output='screen'
     )
 
     return LaunchDescription([
+        wokwi_url_arg,
         gz_sim,
         rsp,
         spawn,
