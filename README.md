@@ -162,7 +162,10 @@ pixi run bash -c "colcon build --packages-select my_rover --cmake-args -DCMAKE_E
 
 ---
 
+
 ### Passo 3 — Avvio del Digital Twin (Scegli la Modalità)
+
+### avviare da dentro la cartella ros_2
 
 #### Modalità A: Simulazione Completa (Gazebo + Wokwi)
 1. In VS Code apri `esp32_digital_twin/digital_twin/diagram.json` e premi il pulsante verde **Play (`▶`)** di Wokwi.

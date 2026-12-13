@@ -38,77 +38,105 @@
       </link>
     </model>
 
-    <!-- ================= OSTACOLI ================= -->
-    <!-- Ostacolo 1: Muro davanti al rover (a 1.2 metri lungo X) -->
+    <!-- ================= MURI PERIMETRALI (ARENA 8x8 m) ================= -->
+    <!-- Ostacolo 1: Muro davanti al rover (a +4.0 metri lungo X) -->
     <model name="wall_front">
       <static>true</static>
-      <pose>1.5 0 0.25 0 0 0</pose> <!-- x y z roll pitch yaw -->
+      <pose>4.0 0 0.25 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>0.2 3.0 0.5</size></box></geometry>
+          <geometry><box><size>0.2 8.0 0.5</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>0.2 3.0 0.5</size></box></geometry>
+          <geometry><box><size>0.2 8.0 0.5</size></box></geometry>
           <material><ambient>0.7 0.2 0.2 1</ambient><diffuse>0.7 0.2 0.2 1</diffuse></material>
         </visual>
       </link>
     </model>
 
-    <!-- Ostacolo 2: Muro dietro al rover (a -1.5 metri lungo X) -->
+    <!-- Ostacolo 2: Muro dietro al rover (a -4.0 metri lungo X) -->
     <model name="wall_back">
       <static>true</static>
-      <pose>-1.5 0 0.25 0 0 0</pose>
+      <pose>-4.0 0 0.25 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>0.2 3.0 0.5</size></box></geometry>
+          <geometry><box><size>0.2 8.0 0.5</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>0.2 3.0 0.5</size></box></geometry>
+          <geometry><box><size>0.2 8.0 0.5</size></box></geometry>
           <material><ambient>0.7 0.2 0.2 1</ambient><diffuse>0.7 0.2 0.2 1</diffuse></material>
         </visual>
       </link>
     </model>
 
-    <!-- Ostacolo 3: Parete laterale destra -->
+    <!-- Ostacolo 3: Parete laterale destra (a -4.0 metri lungo Y) -->
     <model name="wall_right">
       <static>true</static>
-      <pose>0 -1.5 0.25 0 0 0</pose>
+      <pose>0 -4.0 0.25 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>3.2 0.2 0.5</size></box></geometry>
+          <geometry><box><size>8.2 0.2 0.5</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>3.2 0.2 0.5</size></box></geometry>
+          <geometry><box><size>8.2 0.2 0.5</size></box></geometry>
           <material><ambient>0.7 0.2 0.2 1</ambient><diffuse>0.7 0.2 0.2 1</diffuse></material>
         </visual>
       </link>
     </model>
 
-    <!-- Ostacolo 4: Parete laterale sinistra -->
+    <!-- Ostacolo 4: Parete laterale sinistra (a +4.0 metri lungo Y) -->
     <model name="wall_left">
       <static>true</static>
-      <pose>0 1.5 0.25 0 0 0</pose>
+      <pose>0 4.0 0.25 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><box><size>3.2 0.2 0.5</size></box></geometry>
+          <geometry><box><size>8.2 0.2 0.5</size></box></geometry>
         </collision>
         <visual name="visual">
-          <geometry><box><size>3.2 0.2 0.5</size></box></geometry>
+          <geometry><box><size>8.2 0.2 0.5</size></box></geometry>
           <material><ambient>0.7 0.2 0.2 1</ambient><diffuse>0.7 0.2 0.2 1</diffuse></material>
         </visual>
       </link>
     </model>
 
-    <!-- Ostacolo 5: Cilindro interno -->
+    <!-- ================= OSTACOLI INTERNI ================= -->
     <model name="pillar_1">
       <static>true</static>
-      <pose>0.6 0.5 0.25 0 0 0</pose>
+      <pose>1.5 1.2 0.25 0 0 0</pose>
       <link name="link">
         <collision name="collision">
-          <geometry><cylinder><radius>0.15</radius><length>0.5</length></cylinder></geometry>
+          <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
         </collision>
         <visual name="visual">
-          <geometry><cylinder><radius>0.15</radius><length>0.5</length></cylinder></geometry>
+          <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
+          <material><ambient>0.2 0.6 0.3 1</ambient><diffuse>0.2 0.6 0.3 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="pillar_2">
+      <static>true</static>
+      <pose>-1.8 -1.5 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
+          <material><ambient>0.2 0.6 0.3 1</ambient><diffuse>0.2 0.6 0.3 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="pillar_3">
+      <static>true</static>
+      <pose>1.2 -2.0 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
           <material><ambient>0.2 0.6 0.3 1</ambient><diffuse>0.2 0.6 0.3 1</diffuse></material>
         </visual>
       </link>

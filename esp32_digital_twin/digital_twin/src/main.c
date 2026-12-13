@@ -35,10 +35,10 @@
 
 // Pin L298N - Driver Motore Posteriore
 #define POST_ENA_PIN 23
-#define POST_IN1_PIN 26 // SX POST AVANTI
-#define POST_IN2_PIN 25 // SX POST INDIETRO
-#define POST_IN3_PIN 22 // DX POST AVANTI
-#define POST_IN4_PIN 21 // DX POST INDIETRO
+#define POST_IN1_PIN 25 // SX POST AVANTI
+#define POST_IN2_PIN 26 // SX POST INDIETRO
+#define POST_IN3_PIN 21 // DX POST AVANTI
+#define POST_IN4_PIN 22 // DX POST INDIETRO
 #define POST_ENB_PIN 27
 
 // LED indicatore rilevamento ostacolo e stato Wi-Fi (onboard ESP32)

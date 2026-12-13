@@ -1,0 +1,1 @@
+//firmware per provare la configurazione hw del rover 
