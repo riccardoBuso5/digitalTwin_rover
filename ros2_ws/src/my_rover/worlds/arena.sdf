@@ -39,7 +39,6 @@
     </model>
 
     <!-- ================= MURI PERIMETRALI (ARENA 8x8 m) ================= -->
-    <!-- Ostacolo 1: Muro davanti al rover (a +4.0 metri lungo X) -->
     <model name="wall_front">
       <static>true</static>
       <pose>4.0 0 0.25 0 0 0</pose>
@@ -54,7 +53,6 @@
       </link>
     </model>
 
-    <!-- Ostacolo 2: Muro dietro al rover (a -4.0 metri lungo X) -->
     <model name="wall_back">
       <static>true</static>
       <pose>-4.0 0 0.25 0 0 0</pose>
@@ -69,7 +67,6 @@
       </link>
     </model>
 
-    <!-- Ostacolo 3: Parete laterale destra (a -4.0 metri lungo Y) -->
     <model name="wall_right">
       <static>true</static>
       <pose>0 -4.0 0.25 0 0 0</pose>
@@ -84,7 +81,6 @@
       </link>
     </model>
 
-    <!-- Ostacolo 4: Parete laterale sinistra (a +4.0 metri lungo Y) -->
     <model name="wall_left">
       <static>true</static>
       <pose>0 4.0 0.25 0 0 0</pose>
@@ -102,7 +98,7 @@
     <!-- ================= OSTACOLI INTERNI ================= -->
     <model name="pillar_1">
       <static>true</static>
-      <pose>1.5 1.2 0.25 0 0 0</pose>
+      <pose>2.2 1.8 0.25 0 0 0</pose>
       <link name="link">
         <collision name="collision">
           <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
@@ -116,7 +112,7 @@
 
     <model name="pillar_2">
       <static>true</static>
-      <pose>-1.8 -1.5 0.25 0 0 0</pose>
+      <pose>-2.2 -1.8 0.25 0 0 0</pose>
       <link name="link">
         <collision name="collision">
           <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
@@ -130,7 +126,7 @@
 
     <model name="pillar_3">
       <static>true</static>
-      <pose>1.2 -2.0 0.25 0 0 0</pose>
+      <pose>2.2 -2.0 0.25 0 0 0</pose>
       <link name="link">
         <collision name="collision">
           <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
@@ -138,6 +134,88 @@
         <visual name="visual">
           <geometry><cylinder><radius>0.20</radius><length>0.5</length></cylinder></geometry>
           <material><ambient>0.2 0.6 0.3 1</ambient><diffuse>0.2 0.6 0.3 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ================= RAMPA DI TEST IMU (SALITA + PIANEROTTOLO + DISCESA) ================= -->
+    <!-- Posizionata a Y = -0.7 m, allineata lungo l'asse X -->
+    <model name="test_ramp">
+      <static>true</static>
+      <pose>0.8 -0.7 0 0 0 0</pose>
+
+      <!-- 1. Rampa di salita (lunghezza 1.0 m, inclinazione -0.20 rad ≈ 11.5°, altezza raggiunta ~0.20 m) -->
+      <link name="ramp_up">
+        <pose>-0.85 0 0.075 0 -0.30 0</pose>
+        <collision name="collision">
+          <geometry><box><size>1.0 1.2 0.05</size></box></geometry>
+          <surface>
+            <friction>
+              <ode><mu>1.0</mu><mu2>1.0</mu2></ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.0 1.2 0.05</size></box></geometry>
+          <material><ambient>0.85 0.55 0.15 1</ambient><diffuse>0.85 0.55 0.15 1</diffuse></material>
+        </visual>
+      </link>
+
+      <!-- 2. Pianerottolo centrale (lunghezza 0.8 m, quota Z = 0.175 m) -->
+      <link name="ramp_top">
+        <pose>0 0 0.225 0 0 0</pose>
+        <collision name="collision">
+          <geometry><box><size>0.8 1.2 0.05</size></box></geometry>
+          <surface>
+            <friction>
+              <ode><mu>1.0</mu><mu2>1.0</mu2></ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.8 1.2 0.05</size></box></geometry>
+          <material><ambient>0.95 0.65 0.20 1</ambient><diffuse>0.95 0.65 0.20 1</diffuse></material>
+        </visual>
+      </link>
+
+      <!-- 3. Rampa di discesa (lunghezza 1.0 m, inclinazione +0.20 rad ≈ 11.5°) -->
+      <link name="ramp_down">
+        <pose>0.85 0 0.075 0 0.30 0</pose>
+        <collision name="collision">
+          <geometry><box><size>1.0 1.2 0.05</size></box></geometry>
+          <surface>
+            <friction>
+              <ode><mu>1.0</mu><mu2>1.0</mu2></ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.0 1.2 0.05</size></box></geometry>
+          <material><ambient>0.85 0.55 0.15 1</ambient><diffuse>0.85 0.55 0.15 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ================= RAMPA 2: STRA-PENDENTE (~31.5°) A LATO PARETE SINISTRA ================= -->
+    <!-- Adiacente a wall_left (Y = 3.3 m), ideale per testare lo stallo IMU (> 0.45 rad) -->
+    <model name="steep_ramp">
+      <static>true</static>
+      <pose>0.0 3.3 0 0 0 0</pose>
+
+      <!-- Salita ripida: inclinazione -0.55 rad (~31.5°), quota vertice ~0.55 m -->
+      <link name="steep_up">
+        <pose>3.5 0 0.26 0 -0.75 0</pose>
+        <collision name="collision">
+          <geometry><box><size>1.1 1.1 0.05</size></box></geometry>
+          <surface>
+            <friction>
+              <ode><mu>1.2</mu><mu2>1.2</mu2></ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>1.1 1.1 0.05</size></box></geometry>
+          <material><ambient>0.85 0.15 0.15 1</ambient><diffuse>0.85 0.15 0.15 1</diffuse></material>
         </visual>
       </link>
     </model>

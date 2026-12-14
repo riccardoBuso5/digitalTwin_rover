@@ -66,7 +66,7 @@ class WokwiBridge(Node):
 
         # Variabili per il multiplexing (arbitraggio) tra guida manuale e guida autonoma
         self.last_manual_time = 0.0 # Istante dell'ultimo comando ricevuto da tastiera
-        self.manual_timeout = 0.80  # Dopo 800 ms senza tasti premuti, restituisce il controllo all'autonomo
+        self.manual_timeout = 0.50  # Dopo 500 ms senza tasti premuti, restituisce il controllo all'autonomo
         self.manual_active = False  # Stato attuale della modalità manuale
 
         # Publisher verso Gazebo: pubblica il comando finale sul topic letto dal plugin DiffDrive
