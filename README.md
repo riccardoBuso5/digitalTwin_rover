@@ -1,35 +1,39 @@
 # Rover Digital Twin — ROS 2, Gazebo Harmonic & ESP32
 
-Architettura **Hardware-in-the-Loop (HIL) / Digital Twin** per un rover autonomo a 4 ruote a cinematica differenziale. Il progetto collega una simulazione fisica in **ROS 2 / Gazebo Harmonic** a un microcontrollore **ESP32** programmato in **C puro (ESP-IDF)**, eseguibile senza modifiche al firmware sia in emulazione tramite **Wokwi** sia su hardware reale (via **USB** o **Wi-Fi UDP**) con doppio driver motore **L298N**.
+Architettura **Hardware-in-the-Loop (HIL) / Digital Twin** per un rover autonomo a 4 ruote a cinematica differenziale. Il progetto collega una simulazione fisica in **ROS 2 / Gazebo Harmonic** a un microcontrollore **ESP32** programmato in **C puro (ESP-IDF)**, eseguibile senza modifiche al firmware sia in emulazione tramite **Wokwi** sia su hardware reale (via **USB** o **Wi-Fi UDP**) con doppio driver motore **L298N** e supporto all'**override manuale da tastiera**.
 
 ---
 
 ## Indice
+
 1. [Architettura del Sistema](#architettura-del-sistema)
 2. [Struttura del Repository](#struttura-del-repository)
 3. [Mappatura Pin Hardware (ESP32 ↔ 2× L298N / Wokwi)](#mappatura-pin-hardware-esp32--2-l298n--wokwi)
-4. [Sicurezza e Funzionalità Embedded](#sicurezza-e-funzionalità-embedded)
+4. [Sicurezza e Funzionalità Embedded](#sicurezza-e-funzionalit%C3%A0-embedded)
 5. [Prerequisiti](#prerequisiti)
 6. [Configurazione Wi-Fi (Credenziali Locali)](#configurazione-wi-fi-credenziali-locali)
-7. [Guida all'Avvio (Wokwi, USB e Wi-Fi)](#guida-allavvio-wokwi-usb-e-wi-fi)
+7. [Guida all'Avvio (Wokwi, USB, Wi-Fi e Tastiera)](#guida-allavvio-wokwi-usb-wi-fi-e-tastiera)
 
 ---
 
 ## Architettura del Sistema
 
-Il flusso dati in tempo reale segue quattro stadi:
+Il flusso dati in tempo reale segue cinque componenti principali:
 
 1. **Ambiente Fisico (`Gazebo Harmonic`)**: simula il rover in `arena.sdf` con due sensori LiDAR (`/front_sensor/scan` e `/rear_sensor/scan`) e attuazione differenziale (`gz-sim-diff-drive-system`).
-2. **Navigazione Autonoma (`rover_controller.cpp`)**: nodo ROS 2 in C++ che elabora le scansioni LiDAR tramite un algoritmo **Braitenberg** longitudinale per l'evitamento ostacoli, pubblicando comandi di velocità su `/cmd_vel` (`geometry_msgs/msg/Twist`).
-3. **Bridge Multi-Trasporto (`wokwi_bridge.py`)**: sottoscrive `/cmd_vel` e i topic LiDAR, inviando pacchetti ASCII nel formato:
+2. **Navigazione Autonoma (`rover_controller.cpp`)**: nodo ROS 2 in C++ che elabora le scansioni LiDAR tramite un algoritmo **Braitenberg** longitudinale per l'evitamento ostacoli, pubblicando i comandi autonomi sul topic `/cmd_vel_auto` (`geometry_msgs/msg/Twist`).
+3. **Override Manuale da Tastiera (`keyboard_override.py`)**: nodo interattivo da terminale (`curses`) che pubblica comandi ad alta priorità su `/cmd_vel_manual` quando l'utente preme i tasti di movimento (`W/A/S/D`, frecce o `Spazio`), restituendo automaticamente il controllo all'algoritmo autonomo al rilascio dei tasti.
+4. **Bridge Multi-Trasporto & Arbitro (`wokwi_bridge.py`)**: funge da multiplexer con priorità tra `/cmd_vel_manual` (timeout 400 ms) e `/cmd_vel_auto`, inoltra il comando attivo sia a Gazebo (`/cmd_vel`) sia all'ESP32 sotto forma di pacchetti ASCII:
+
    ```text
    <linear_x>,<angular_z>,<obstacle_flag>\n
    ```
+
    attraverso uno dei tre canali selezionabili da launch file:
    * **Wokwi Simulator**: `rfc2217://localhost:4000`
    * **Cavo USB**: `/dev/ttyUSB0` (`115200 baud`)
    * **Wi-Fi Wireless**: `udp://<IP_ROVER>:4210`
-4. **Firmware Embedded Dual-Mode (`main.c` — ESP-IDF)**: ascolta contemporaneamente in modalità non bloccante su `UART0` e su socket `UDP` (porta `4210`), calcola la ripartizione differenziale tra lato sinistro e destro e pilota i 4 canali PWM (`LEDC`) dei due ponti H **L298N** (anteriore e posteriore).
+5. **Firmware Embedded Dual-Mode (`main.c` — ESP-IDF)**: ascolta contemporaneamente in modalità non bloccante su `UART0` e su socket `UDP` (porta `4210`), calcola la ripartizione differenziale tra lato sinistro e destro e pilota i 4 canali PWM (`LEDC`) dei due ponti H **L298N** (anteriore e posteriore).
 
 ---
 
@@ -47,7 +51,9 @@ digitalTwin_rover/
 │           ├── launch/
 │           │   └── sim.launch.py           # Avvio Gazebo, bridge ROS-GZ, controller e bridge ESP32
 │           ├── scripts/
-│           │   └── wokwi_bridge.py         # Nodo bridge (/cmd_vel e /scan -> Wokwi / USB / UDP)
+│           │   ├── wokwi_bridge.py         # Nodo bridge + mux priorità (/cmd_vel_manual vs /cmd_vel_auto)
+│           │   ├── keyboard_override.py    # Nodo ROS 2 per controllo manuale da tastiera in tempo reale
+│           │   └── teleop_rover.py         # Script stand-alone per test diretto hardware senza ROS 2
 │           ├── src/
 │           │   └── rover_controller.cpp    # Controller autonomo Braitenberg in C++
 │           ├── urdf/
@@ -73,6 +79,7 @@ digitalTwin_rover/
 Il firmware pilota due driver **L298N** distinti (asse anteriore e asse posteriore) sincronizzando le ruote dello stesso lato, più il LED onboard come indicatore di stato/ostacolo.
 
 ### Driver Motore Anteriore (`ANT`)
+
 | Segnale | Pin ESP32 | Canale PWM | Funzione |
 | :--- | :---: | :---: | :--- |
 | `ANT_ENA` | `GPIO 5` | `LEDC_CH0` | PWM velocità motore anteriore sinistro |
@@ -83,6 +90,7 @@ Il firmware pilota due driver **L298N** distinti (asse anteriore e asse posterio
 | `ANT_ENB` | `GPIO 4` | `LEDC_CH1` | PWM velocità motore anteriore destro |
 
 ### Driver Motore Posteriore (`POST`)
+
 | Segnale | Pin ESP32 | Canale PWM | Funzione |
 | :--- | :---: | :---: | :--- |
 | `POST_ENA` | `GPIO 23` | `LEDC_CH2` | PWM velocità motore posteriore sinistro |
@@ -93,9 +101,10 @@ Il firmware pilota due driver **L298N** distinti (asse anteriore e asse posterio
 | `POST_ENB` | `GPIO 27` | `LEDC_CH3` | PWM velocità motore posteriore destro |
 
 ### Indicatori
+
 | Segnale | Pin ESP32 | Funzione |
 | :--- | :---: | :--- |
-| `LED_OSTACOLO` | `GPIO 2` (LED Onboard) | Doppio lampeggio a connessione Wi-Fi avvenuta; acceso fisso con ostacolo `< 0.8 m` |
+| `LED_OSTACOLO` | `GPIO 2` (LED Onboard) | Doppio lampeggio a connessione Wi-Fi avvenuta; acceso fisso con ostacolo $< 0.8\text{ m}$ |
 
 > **Nota elettrica:** Collegare in comune il **GND** della batteria, di entrambi i driver L298N e dell'ESP32.
 
@@ -103,8 +112,8 @@ Il firmware pilota due driver **L298N** distinti (asse anteriore e asse posterio
 
 ## Sicurezza e Funzionalità Embedded
 
-* **Self-Test all'Avvio (`test_avvio_motori`)**: ad ogni accensione o reset dell'ESP32, i 4 motori eseguono un impulso di verifica (500 ms avanti al 60%, 200 ms pausa di sicurezza, 500 ms indietro al 60%, stop).
-* **Watchdog Failsafe (`CMD_TIMEOUT_US = 500 ms`)**: se la comunicazione seriale o Wi-Fi si interrompe (chiusura di ROS 2, perdita di segnale o disconnessione cavo), l'ESP32 azzera automaticamente tutti i canali PWM entro **0,5 secondi** impedendo al rover di proseguire incontrollato.
+* **Self-Test all'Avvio (`test_avvio_motori`)**: ad ogni accensione o reset dell'ESP32, i 4 motori eseguono un impulso di verifica ($500\text{ ms}$ avanti al $60\%$, $200\text{ ms}$ pausa di sicurezza, $500\text{ ms}$ indietro al $60\%$, stop).
+* **Watchdog Failsafe (`CMD_TIMEOUT_US = 500 ms`)**: se la comunicazione seriale o Wi-Fi si interrompe (chiusura di ROS 2, perdita di segnale o disconnessione cavo), l'ESP32 azzera automaticamente tutti i canali PWM entro **$0.5\text{ secondi}$** impedendo al rover di proseguire incontrollato.
 * **Stop alla chiusura di ROS 2**: alla chiusura del nodo `wokwi_bridge.py` (`Ctrl+C`), viene inviato un pacchetto esplicito di arresto (`0.000,0.000,0\n`).
 
 ---
@@ -125,35 +134,42 @@ Il firmware pilota due driver **L298N** distinti (asse anteriore e asse posterio
 Per evitare di pubblicare dati sensibili su GitHub, le credenziali di rete sono isolate in `esp32_digital_twin/digital_twin/include/wifi_config.h` (escluso tramite `.gitignore`):
 
 1. Duplica il file `include/wifi_config.example.h` rinominandolo in **`include/wifi_config.h`**.
-2. Inserisci SSID e password della tua rete Wi-Fi a **2.4 GHz**:
+2. Inserisci SSID e password della tua rete Wi-Fi a **$2.4\text{ GHz}$**:
+
    ```c
    #ifndef WIFI_CONFIG_H
    #define WIFI_CONFIG_H
-
+   
    #define WIFI_SSID "NOME_TUA_RETE_WIFI"
    #define WIFI_PASS "PASSWORD_TUA_RETE_WIFI"
    #define UDP_PORT  4210
-
+   
    #endif
    ```
 3. *(Nota)* Se `wifi_config.h` non è presente, il firmware compila comunque usando `wifi_config.example.h` e si avvia automaticamente in modalità solo seriale (`UART0`).
 
 ---
 
-## Guida all'Avvio (Wokwi, USB e Wi-Fi)
+## Guida all'Avvio (Wokwi, USB, Wi-Fi e Tastiera)
 
 ### Passo 1 — Compilazione / Caricamento Firmware ESP32
+
 1. Apri la cartella `esp32_digital_twin/digital_twin` in VS Code.
 2. Clicca su **Build (`✓`)** nella barra inferiore di PlatformIO per generare il binario per Wokwi, oppure su **Upload (`→`)** con l'ESP32 collegato via USB per flashare la scheda fisica.
-3. *(Solo per modalità Wi-Fi)* Apri il **Serial Monitor** (115200 baud) e premi **RST** sull'ESP32 per leggere l'indirizzo IP assegnato dal router:
+3. *(Solo per modalità Wi-Fi)* Apri il **Serial Monitor** ($115200\text{ baud}$) e premi **RST** sull'ESP32 per leggere l'indirizzo IP assegnato dal router:
+
    ```text
-   I (1842) ROVER_TWIN: Wi-Fi connesso! IP del Rover: 192.168.1.XXX
+   I (1842) ROVER_TWIN: Wi-Fi connesso! IP del Rover: 192.168.0.108
    ```
+
    *(Il LED blu onboard effettuerà un doppio lampeggio a conferma).*
 
 ---
 
 ### Passo 2 — Compilazione Workspace ROS 2 (al primo avvio o dopo modifiche)
+
+Tutti i comandi ROS 2 vanno eseguiti dall'interno della cartella `ros2_ws`:
+
 ```bash
 cd ~/Documents/rover_progetto/ros2_ws
 pixi install
@@ -162,28 +178,50 @@ pixi run bash -c "colcon build --packages-select my_rover --cmake-args -DCMAKE_E
 
 ---
 
-
 ### Passo 3 — Avvio del Digital Twin (Scegli la Modalità)
 
-### avviare da dentro la cartella ros_2
+Posizionati nella directory `~/Documents/rover_progetto/ros2_ws` prima di lanciare il comando corrispondente alla modalità desiderata:
 
 #### Modalità A: Simulazione Completa (Gazebo + Wokwi)
+
 1. In VS Code apri `esp32_digital_twin/digital_twin/diagram.json` e premi il pulsante verde **Play (`▶`)** di Wokwi.
 2. Nel terminale `ros2_ws` avvia Gazebo e i nodi ROS 2 (default `rfc2217://localhost:4000`):
+
    ```bash
    pixi run bash -c "source install/setup.bash && ros2 launch my_rover sim.launch.py"
    ```
 
 #### Modalità B: Hardware-in-the-Loop Wireless (Gazebo + Rover Reale via Wi-Fi UDP)
+
 1. Alimenta il rover a batteria (scollegato dal PC) e verifica il doppio lampeggio del LED blu.
-2. Avvia Gazebo passando l'indirizzo IP dell'ESP32:
+2. Nel terminale `ros2_ws` avvia Gazebo passando l'indirizzo IP dell'ESP32:
+
    ```bash
-   pixi run bash -c "source install/setup.bash && ros2 launch my_rover sim.launch.py wokwi_url:=udp://192.168.1.XXX:4210"
+   pixi run bash -c "source install/setup.bash && ros2 launch my_rover sim.launch.py wokwi_url:=udp://192.168.0.108:4210"
    ```
 
 #### Modalità C: Hardware-in-the-Loop Cablato (Gazebo + Rover Reale via USB)
+
 1. Collega l'ESP32 al PC tramite cavo USB (chiudendo eventuali Serial Monitor aperti in VS Code).
-2. Avvia Gazebo passando la porta seriale fisica:
+2. Nel terminale `ros2_ws` avvia Gazebo passando la porta seriale fisica:
+
    ```bash
    pixi run bash -c "source install/setup.bash && ros2 launch my_rover sim.launch.py wokwi_url:=/dev/ttyUSB0"
    ```
+
+---
+
+### Passo 4 — Controllo Manuale da Tastiera (Override in Tempo Reale)
+
+Mentre la simulazione (Modalità A, B o C) è in esecuzione in autonomia, puoi aprire un **secondo terminale** per prendere il controllo manuale istantaneo del rover:
+
+```bash
+cd ~/Documents/rover_progetto/ros2_ws
+pixi run bash -c "source install/setup.bash && ros2 run my_rover keyboard_override.py"
+```
+
+* **Finché non premi alcun tasto**: il rover naviga autonomamente evitando gli ostacoli (algoritmo Braitenberg).
+* **Appena premi `W`, `A`, `S`, `D` o le frecce direzionali**: il rover esegue immediatamente i tuoi comandi sia in Gazebo sia sull'ESP32.
+* **`SPAZIO`**: frena e mantiene fermo il rover finché il tasto resta premuto.
+* **`+` / `-`**: regola la velocità manuale (dal $10\%$ al $100\%$).
+* **Al rilascio dei tasti**: dopo $400\text{ ms}$ il rover riprende automaticamente la guida autonoma.

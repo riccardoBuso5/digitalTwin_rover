@@ -66,6 +66,7 @@ def generate_launch_description():
         package='my_rover',
         executable='rover_controller',
         parameters=[{'use_sim_time': True}],
+        remappings=[('/cmd_vel','/cmd_vel_auto')],
         output='screen'
     )
 

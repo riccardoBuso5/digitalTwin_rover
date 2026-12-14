@@ -12,6 +12,7 @@ ament_target_dependencies(rover_controller rclcpp geometry_msgs sensor_msgs)
 
 install(PROGRAMS
   scripts/wokwi_bridge.py
+  scripts/keyboard_override.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

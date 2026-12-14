@@ -39,9 +39,27 @@ class WokwiBridge(Node):
         self.obstacle_rear = False
         self.last_warn_time = 0.0
 
-        self.sub_cmd = self.create_subscription(
-            Twist, '/cmd_vel', self.cmd_vel_callback, 10
+        #diamo priorità ai comandi ricevuti da tastiera 
+
+        self.last_manual_time = 0.0
+        self.manual_timeout = 0.40
+        self.manual_active = False
+
+        #pubblico su gazebo
+        self.pub_gz_cmd = self.create_publisher(Twist, '/cmd_vel', 10)
+
+        #sottoscrizione comando autonomo
+        self.sub_auto = self.create_subscription(
+            Twist, '/cmd_vel_auto', self.auto_cmd_callback, 10
         )
+
+        #sottoscrizione comando manuale
+        self.sub_manual = self.create_subscription(
+            Twist, '/cmd_vel_manual', self.auto_cmd_callback, 10
+
+        )
+
+        #sensore lidar
         self.sub_front = self.create_subscription(
             LaserScan, '/front_sensor/scan', self.front_scan_callback, 10
         )
@@ -64,7 +82,7 @@ class WokwiBridge(Node):
                 self.get_logger().info(f'Pronto invio UDP verso {host}:{port}')
             else:
                 self.transport = serial.serial_for_url(
-                    self.url, baudrate=115200, timeout=0.1, write_timeout=0.1
+                    self.url, baudrate=115200, timeout=0.1
                 )
                 self.get_logger().info(f'Connesso a Wokwi/Serial su {self.url}')
             return True
@@ -84,10 +102,32 @@ class WokwiBridge(Node):
         valid = [r for r in msg.ranges if msg.range_min <= r <= msg.range_max]
         self.obstacle_rear = min(valid) < 0.8 if valid else False
 
-    def cmd_vel_callback(self, msg: Twist):
+    def manual_cmd_callback(self,msg: Twist):
+        """Riceve comandi dalla tastiera: ha SEMPRE la precedenza. """
+        self.last_manual_time = time.time()
+        if not self.manual_active:
+            self.manual_active = True
+            self.get_logger().info('Modalità MANUALE (Tastiera attiva)')
+
+        self.pub_gz_cmd.publish(msg)
+        self.send_to_esp32(msg)
+
+    def auto_cmd_callback(self, msg: LaserScan):
+        """RIceve comandi dall'algoritmo autonomo """
+        if(time.time() - self.last_manual_time) < self.manual_timeout:
+            return #ignoro l'autonomo se sto usando la tastiera
+
+        if self.manual_active:
+            self.manual_active = False
+            self.get_logger().info('Ritorno in modalità Automatica')
+
+        self.pub_gz_cmd.publish(msg)
+        self.send_to_esp32(msg)
+
+    def send_to_esp32(self, msg:Twist):
         if not self.connect():
             return
-
+ 
         obstacle = 1 if (self.obstacle_front or self.obstacle_rear) else 0
         payload = f'{msg.linear.x:.3f},{msg.angular.z:.3f},{obstacle}\n'
 
