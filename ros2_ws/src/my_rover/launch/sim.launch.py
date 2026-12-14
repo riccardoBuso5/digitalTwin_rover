@@ -7,6 +7,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 import xacro
 
+
 def generate_launch_description():
     pkg_path = get_package_share_directory('my_rover')
 
@@ -16,8 +17,8 @@ def generate_launch_description():
         default_value='rfc2217://localhost:4000',
         description='URL di Wokwi o porta seriale fisica (es. /dev/ttyUSB0)'
     )
-    
-    # Elabora il file Xacro dell'URDF
+
+    # Elabora il file Xacro dell'URDF 
     robot_description = xacro.process_file(
         os.path.join(pkg_path, 'urdf', 'rover.urdf.xacro')
     ).toxml()
@@ -49,28 +50,31 @@ def generate_launch_description():
         output='screen'
     )
 
-    # Ponte bidirezionale ROS 2 <-> Gazebo per comandi e sensori
+    # Ponte bidirezionale ROS 2 <-> Gazebo per comandi
     bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
         arguments=[
             '/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
-            '/front_sensor/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
-            '/rear_sensor/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+            '/us_front/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+            '/us_left/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+            '/us_right/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+            '/imu@sensor_msgs/msg/Imu[gz.msgs.IMU',
         ],
         output='screen'
     )
 
     # Nodo C++ con l'algoritmo di Braitenberg
+    # Il remapping devia l'uscita su /cmd_vel_auto per farla arbitrare da wokwi_bridge
     controller = Node(
         package='my_rover',
         executable='rover_controller',
         parameters=[{'use_sim_time': True}],
-        remappings=[('/cmd_vel','/cmd_vel_auto')],
+        remappings=[('/cmd_vel', '/cmd_vel_auto')],
         output='screen'
     )
 
-    # Bridge verso Wokwi o ESP32 reale
+    # Bridge verso Wokwi o ESP32 reale (arbitro manuale/automatico + invio seriale/UDP)
     wokwi_bridge = Node(
         package='my_rover',
         executable='wokwi_bridge.py',

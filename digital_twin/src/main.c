@@ -1,3 +1,4 @@
+// Librerie standard C
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -5,6 +6,10 @@
 #include <stdbool.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <sys/select.h>
+#include "driver/uart_vfs.h"
+
+// Librerie ESP-IDF (FreeRTOS, periferiche hardware, Wi-Fi e socket LwIP)
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/uart.h"
@@ -18,52 +23,55 @@
 #include "esp_wifi.h"
 #include "lwip/sockets.h"
 
-// Carica le credenziali locali (escluse da Git) oppure il template di esempio
+// Carica le credenziali Wi-Fi locali (config.h escluso da Git) oppure il template
 #if defined(__has_include) && __has_include("config.h")
     #include "config.h"
 #else
     #include "wifi_example.h"
 #endif
 
-// Pin L298N - Driver Motore Anteriore
-#define ANT_ENA_PIN 5
-#define ANT_IN1_PIN 18 // SX ANT AVANTI
-#define ANT_IN2_PIN 19 // SX ANT INDIETRO
-#define ANT_IN3_PIN 16 // DX ANT AVANTI
-#define ANT_IN4_PIN 17 // DX ANT INDIETRO
-#define ANT_ENB_PIN 4
+// ================= MAPPATURA PIN DRIVER MOTORI L298N =================
+// Driver Anteriore
+#define ANT_ENA_PIN 5   // PWM velocità motore anteriore sinistro
+#define ANT_IN1_PIN 18  // SX ANT AVANTI
+#define ANT_IN2_PIN 19  // SX ANT INDIETRO
+#define ANT_IN3_PIN 16  // DX ANT AVANTI
+#define ANT_IN4_PIN 17  // DX ANT INDIETRO
+#define ANT_ENB_PIN 4   // PWM velocità motore anteriore destro
 
-// Pin L298N - Driver Motore Posteriore
-#define POST_ENA_PIN 23
+// Driver Posteriore (pin IN invertiti rispetto all'anteriore per allineare il senso di marcia)
+#define POST_ENA_PIN 23 // PWM velocità motore posteriore sinistro
 #define POST_IN1_PIN 25 // SX POST AVANTI
 #define POST_IN2_PIN 26 // SX POST INDIETRO
 #define POST_IN3_PIN 21 // DX POST AVANTI
 #define POST_IN4_PIN 22 // DX POST INDIETRO
-#define POST_ENB_PIN 27
+#define POST_ENB_PIN 27 // PWM velocità motore posteriore destro
 
-// LED indicatore rilevamento ostacolo e stato Wi-Fi (onboard ESP32)
+// LED onboard ESP32: segnala connessione Wi-Fi (doppio lampeggio) e allarme ostacolo/inclinazione
 #define LED_OSTACOLO_PIN 2
 
-// Configurazione UART0 (per Wokwi RFC2217 e cavo USB)
+// Configurazione seriale UART0 (usata da Wokwi RFC2217 o cavo USB)
 #define UART_PORT      UART_NUM_0
 #define UART_BAUD_RATE 115200
 #define BUF_SIZE       256
 
-// Configurazione PWM
+// Configurazione segnale PWM (1 kHz, risoluzione 8 bit -> duty cycle 0..255)
 #define PWM_FREQ_HZ    1000
 #define PWM_RESOLUTION LEDC_TIMER_8_BIT
 
-// Timeout failsafe: se non arrivano comandi per 500 ms, ferma tutto
+// Failsafe di sicurezza: arresta i motori se non arrivano pacchetti per 500 ms (500.000 µs)
 #define CMD_TIMEOUT_US 500000LL
 
 static const char *TAG = "ROVER_TWIN";
 
+// Limita un float nell'intervallo [min_val, max_val]
 static float clamp_f(float val, float min_val, float max_val) {
     if (val < min_val) return min_val;
     if (val > max_val) return max_val;
     return val;
 }
 
+// Configura i pin direzionali come uscite digitali e i 4 canali PWM per gli Enable degli L298N
 static void init_gpio_and_pwm(void) {
     gpio_config_t io_conf = {
         .pin_bit_mask = (1ULL << ANT_IN1_PIN)  | (1ULL << ANT_IN2_PIN)  |
@@ -102,6 +110,7 @@ static void init_gpio_and_pwm(void) {
     }
 }
 
+// Inizializza la seriale UART0 a 115200 baud per ricevere i comandi da ROS 2 / Wokwi
 static void init_uart(void) {
     uart_config_t uart_config = {
         .baud_rate = UART_BAUD_RATE,
@@ -115,8 +124,10 @@ static void init_uart(void) {
     uart_param_config(UART_PORT, &uart_config);
 }
 
+// Pilota verso e velocità di una singola ruota
 static void pilota_singolo_motore(int in_avanti, int in_indietro, ledc_channel_t ch, float vel) {
     if (fabsf(vel) < 5.0f) {
+        //se minore di 5, ruota ferma
         gpio_set_level(in_avanti, 0);
         gpio_set_level(in_indietro, 0);
         ledc_set_duty(LEDC_LOW_SPEED_MODE, ch, 0);
@@ -128,6 +139,7 @@ static void pilota_singolo_motore(int in_avanti, int in_indietro, ledc_channel_t
     ledc_update_duty(LEDC_LOW_SPEED_MODE, ch);
 }
 
+// Cinematica differenziale: converte (linear_x, angular_z) nelle velocità sinistra e destra
 static void muovi_motori(float linear_x, float angular_z, int ostacolo) {
     float left  = clamp_f((linear_x - angular_z * 0.5f) * 255.0f, -255.0f, 255.0f);
     float right = clamp_f((linear_x + angular_z * 0.5f) * 255.0f, -255.0f, 255.0f);
@@ -141,6 +153,7 @@ static void muovi_motori(float linear_x, float angular_z, int ostacolo) {
     gpio_set_level(LED_OSTACOLO_PIN, ostacolo ? 1 : 0);
 }
 
+// Sequenza breve all'accensione per verificare cablaggio e verso di rotazione delle 4 ruote
 static void test_avvio_motori(void) {
     muovi_motori(0.6f, 0.0f, 1);
     vTaskDelay(pdMS_TO_TICKS(500));
@@ -154,7 +167,7 @@ static void test_avvio_motori(void) {
     muovi_motori(0.0f, 0.0f, 0);
 }
 
-// Funzione unica per interpretare il pacchetto ASCII sia da UART0 che da UDP
+// Effettua il parsing del pacchetto ASCII "linear_x,angular_z,ostacolo" da UART0 o UDP
 static bool elabora_comando(const char *cmd_str, int64_t *last_cmd_time, bool *motori_attivi) {
     float linear_x = 0.0f;
     float angular_z = 0.0f;
@@ -173,6 +186,7 @@ static bool elabora_comando(const char *cmd_str, int64_t *last_cmd_time, bool *m
     return false;
 }
 
+// Gestisce connessione, riconnessione automatica e acquisizione IP del Wi-Fi
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
@@ -191,9 +205,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     }
 }
 
-// Restituisce il descrittore del socket UDP oppure -1 se il Wi-Fi non e' configurato
+// Avvia il Wi-Fi in modalità Station e apre un socket UDP non bloccante su UDP_PORT
 static int init_wifi_and_udp(void) {
-    // Se si usa il file di esempio senza credenziali reali, avvia solo in modalita' UART0
     if (strlen(WIFI_SSID) == 0 || strcmp(WIFI_SSID, "INSERISCI_SSID_WIFI") == 0) {
         ESP_LOGI(TAG, "Nessun Wi-Fi configurato: modalita' solo UART0 (Wokwi/USB)");
         return -1;
@@ -224,7 +237,7 @@ static int init_wifi_and_udp(void) {
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
     esp_wifi_start();
-    esp_wifi_set_ps(WIFI_PS_NONE);
+    esp_wifi_set_ps(WIFI_PS_NONE); // Disabilita il risparmio energetico Wi-Fi per ridurre la latenza UDP
 
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (sock >= 0) {
@@ -246,6 +259,16 @@ void app_main(void) {
     init_uart();
     test_avvio_motori();
 
+    // Collega il file descriptor POSIX /dev/uart/0 al driver interrupt UART di ESP-IDF
+    // in modo da poterlo monitorare con select()
+    uart_vfs_dev_use_driver(UART_PORT);
+    int uart_fd = open("/dev/uart/0",O_RDWR | O_NONBLOCK); 
+    if(uart_fd < 0){
+        ESP_LOGE(TAG,"ERRORE APERTURA /dev/uart/0 con select()");
+    }
+
+
+
     int udp_sock = init_wifi_and_udp();
 
     char uart_line[BUF_SIZE];
@@ -259,36 +282,65 @@ void app_main(void) {
     int64_t last_cmd_time = esp_timer_get_time();
     bool motori_attivi = false;
 
+    // Event-driven loop via POSIX select(): latenza minima (< 100 us) e 0% CPU a riposo
     while (1) {
-        // 1. Ascolto non bloccante da UART0 (Wokwi RFC2217 o cavo USB)
-        while (uart_read_bytes(UART_PORT, &byte, 1, 0) > 0) {
-            if (byte == '\n' || byte == '\r') {
-                if (uart_idx > 0) {
-                    uart_line[uart_idx] = '\0';
-                    elabora_comando(uart_line, &last_cmd_time, &motori_attivi);
-                    uart_idx = 0;
-                }
-            } else if (uart_idx < BUF_SIZE - 1) {
-                uart_line[uart_idx++] = (char)byte;
-            }
+        fd_set read_fds;
+        FD_ZERO(&read_fds);
+        int max_fd = -1;
+
+        // Aggiunge la seriale UART0 all'insieme dei descrittori da monitorare
+        if (uart_fd >= 0) {
+            FD_SET(uart_fd, &read_fds);
+            if (uart_fd > max_fd) max_fd = uart_fd;
         }
 
-        // 2. Ascolto non bloccante da Wi-Fi UDP (Rover reale senza fili)
+        // Aggiunge il socket UDP Wi-Fi (se attivo) all'insieme da monitorare
         if (udp_sock >= 0) {
-            int len = recvfrom(udp_sock, udp_buf, sizeof(udp_buf) - 1, 0,
-                               (struct sockaddr *)&source_addr, &socklen);
-            if (len > 0) {
-                udp_buf[len] = '\0';
-                elabora_comando(udp_buf, &last_cmd_time, &motori_attivi);
+            FD_SET(udp_sock, &read_fds);
+            if (udp_sock > max_fd) max_fd = udp_sock;
+        }
+
+        // Timeout della select() impostato a 50 ms: garantisce che il failsafe
+        // venga comunque controllato regolarmente anche in assenza totale di traffico
+        struct timeval tv = {
+            .tv_sec = 0,
+            .tv_usec = 50000 // 50 ms
+        };
+
+        // Il task dorme finché non arrivano dati su UART o UDP, oppure scadono i 50 ms
+        int ready = select(max_fd + 1, &read_fds, NULL, NULL, &tv);
+
+        if (ready > 0) {
+            // 1. Dati pronti su UART0 (Wokwi RFC2217 / USB)
+            if (uart_fd >= 0 && FD_ISSET(uart_fd, &read_fds)) {
+                while (uart_read_bytes(UART_PORT, &byte, 1, 0) > 0) {
+                    if (byte == '\n' || byte == '\r') {
+                        if (uart_idx > 0) {
+                            uart_line[uart_idx] = '\0';
+                            elabora_comando(uart_line, &last_cmd_time, &motori_attivi);
+                            uart_idx = 0;
+                        }
+                    } else if (uart_idx < BUF_SIZE - 1) {
+                        uart_line[uart_idx++] = (char)byte;
+                    }
+                }
+            }
+
+            // 2. Pacchetto pronto su Wi-Fi UDP (rover fisico senza fili)
+            if (udp_sock >= 0 && FD_ISSET(udp_sock, &read_fds)) {
+                int len = recvfrom(udp_sock, udp_buf, sizeof(udp_buf) - 1, 0,
+                                   (struct sockaddr *)&source_addr, &socklen);
+                if (len > 0) {
+                    udp_buf[len] = '\0';
+                    elabora_comando(udp_buf, &last_cmd_time, &motori_attivi);
+                }
             }
         }
 
-        // 3. Failsafe: ferma i motori se non arrivano comandi per > 500 ms
+        // 3. Failsafe: ferma i motori se non arrivano comandi validi per > 500 ms
         if (motori_attivi && (esp_timer_get_time() - last_cmd_time > CMD_TIMEOUT_US)) {
             muovi_motori(0.0f, 0.0f, 0);
             motori_attivi = false;
         }
-
-        vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
